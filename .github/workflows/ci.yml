@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  terraform:
+    name: Terraform fmt and validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: Check formatting
+        run: terraform fmt -check -recursive -diff
+
+      - name: Validate every stack
+        run: |
+          for stack in stacks/*/; do
+            echo "::group::${stack}"
+            terraform -chdir="${stack}" init -backend=false -input=false
+            terraform -chdir="${stack}" validate
+            echo "::endgroup::"
+          done
+
+  shellcheck:
+    name: Shellcheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Lint shell scripts
+        run: find . -name '*.sh' -not -path './.git/*' -print0 | xargs -0 shellcheck
