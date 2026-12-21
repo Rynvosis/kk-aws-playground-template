@@ -10,6 +10,7 @@ HOURS="${KK_SESSION_HOURS:-3}"
 ALLOWED_REGIONS="us-east-1 us-east-2 us-west-2"
 RENEW_CODE=99
 END_CODE=97
+REPO_ROOT="$(cd "$(dirname "$0")" && pwd)"
 
 [[ " ${ALLOWED_REGIONS} " == *" ${REGION} "* ]] || { echo "Region must be one of: ${ALLOWED_REGIONS}" >&2; exit 1; }
 for cmd in aws terraform; do
@@ -89,6 +90,15 @@ start_session() {
       END_EPOCH=$(( $(date +%s) + HOURS * 3600 ))
     fi
     save_cache
+
+    read -rp "Deploy now? [s]tate bucket only, [a]ll stacks, [n]othing (default s): " DEPLOY
+    case "${DEPLOY:-s}" in
+      a|A) DEPLOY_CMD="./scripts/deploy.sh" ;;
+      n|N) DEPLOY_CMD="" ;;
+      *)   DEPLOY_CMD="./scripts/deploy.sh 00-remote-state" ;;
+    esac
+  else
+    DEPLOY_CMD=""
   fi
 
   cat > "${SANDBOX_DIR}/rc" <<EOF
@@ -125,6 +135,8 @@ KK_TIMER_PID=\$!
 disown
 trap 'pkill -P \$KK_TIMER_PID 2>/dev/null; kill \$KK_TIMER_PID 2>/dev/null' EXIT
 
+cd "${REPO_ROOT}"
+${DEPLOY_CMD}
 echo "Sandboxed: AWS calls here only reach playground account ${ACCOUNT}."
 echo "'kk-renew' for new credentials, 'exit' to leave (reopen with ./session.sh)."
 EOF
@@ -143,7 +155,7 @@ while true; do
   if [[ "${status}" -eq "${RENEW_CODE}" ]]; then
     if clear_cache; then
       echo "Starting a new session. Old backend.hcl and state point at the dead account: re-run 00-remote-state first."
-      rm -f "$(dirname "$0")/backend.hcl"
+      rm -f "${REPO_ROOT}/backend.hcl"
     fi
     use_cache=true   # picks up credentials another terminal already renewed
     continue
